@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vol — carnet X-Plane 12</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+      crossorigin
+    />
+  </head>
+  <body>
+    <!-- Image d’arrière-plan : fichier avion.png (même dossier que cette page). -->
+    <div class="bg-photo" aria-hidden="true" role="presentation"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-orb" aria-hidden="true"></div>
+    <main>
+      <nav class="app-tabs" role="tablist" aria-label="Mode d’analyse">
+        <button
+          type="button"
+          class="app-tab app-tab--active"
+          id="tab-logbook"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-logbook"
+        >
+          Carnet de vol
+        </button>
+        <button
+          type="button"
+          class="app-tab"
+          id="tab-replay"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-replay"
+        >
+          Replay (Bêta)
+        </button>
+      </nav>
+
+      <div id="panel-logbook" role="tabpanel" aria-labelledby="tab-logbook">
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge--xp12">X-Plane 12</span>
+          <span class="badge">Carnet pilote</span>
+        </div>
+        <p class="hero-kicker">Analyse locale · aucun envoi réseau</p>
+        <h1>vol</h1>
+        <p class="hero-lead">
+          Outil conçu pour le fichier texte du <strong>carnet de pilote</strong> de
+          <strong>X-Plane 12</strong>. Il agrège heures, terrains, appareils,
+          itinéraires et habitudes de vol à partir de vos sessions simulées — à
+          titre personnel uniquement, sans valeur réglementaire.
+        </p>
+      </header>
+
+      <section class="panel panel-upload" aria-labelledby="upload-title">
+        <h2 id="upload-title" class="panel-title">Importer le carnet</h2>
+        <p class="panel-hint">
+          Chemin typique sous <strong>X-Plane 12</strong> (selon l’emplacement de
+          votre installation) :
+          <code>X-Plane 12/Output/logbooks/X-Plane Pilot.txt</code>
+          — fichier mis à jour par le simulateur à chaque session. Les identifiants
+          de terrains reflètent ce qu’X-Plane enregistre (OACI, FAA, scènes
+          personnalisées, etc.).
+        </p>
+        <div
+          id="drop-zone"
+          class="drop-zone"
+          tabindex="0"
+          role="button"
+          aria-label="Choisir un fichier carnet"
+        >
+          <input id="file-input" type="file" accept=".txt,text/plain" />
+          <span class="drop-icon" aria-hidden="true">↓</span>
+          <p class="drop-text">
+            <strong>Déposer</strong> <code class="inline-code">X-Plane Pilot.txt</code>
+            ici ou <span class="linkish">cliquer pour parcourir</span>
+          </p>
+          <p class="drop-meta">Une ligne = une entrée « type 2 » dans le format du simulateur</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-pdf" class="btn-primary" disabled>
+            Télécharger le PDF
+          </button>
+          <button type="button" id="btn-csv" class="btn-secondary" disabled>
+            Exporter CSV (synthèse appareils)
+          </button>
+          <span id="file-name" class="file-name"></span>
+        </div>
+        <div id="error" class="error hidden" role="alert"></div>
+      </section>
+
+      <details class="guide">
+        <summary>X-Plane 12 — comment ce carnet est-il structuré ?</summary>
+        <div class="guide-body">
+          <p class="guide-xp12">
+            <strong>X-Plane 12</strong> enregistre votre historique dans un carnet
+            texte, pas dans une base de données. Ce site <em>interprète</em> ce
+            fichier tel qu’exporté par le simulateur : les durées sont en
+            <strong>heures décimales</strong>, les dates en
+            <abbr title="Année 2 chiffres, mois, jour">YYMMDD</abbr>. Les totaux
+            affichés sont des <strong>sommes sur le fichier chargé</strong> (pas une
+            synchronisation cloud avec votre compte Laminar).
+          </p>
+          <p>
+            Chaque ligne utile commence par <strong>2</strong>, puis la date, le
+            terrain de départ et d’arrivée, le code de condition (0 = au sol /
+            démarrage, 1 = décollage effectué, 2 = vol spécifique), les temps
+            (bloc, vol, nuit, instruments) et l’appareil (immatriculation + modèle).
+          </p>
+          <dl class="glossary">
+            <dt>Entrée vs « vol réel »</dt>
+            <dd>
+              Une <strong>entrée</strong> est une ligne du fichier. Un
+              <strong>changement d’aéroport</strong> (départ ≠ arrivée) indique un
+              déplacement entre deux points ; le reste regroupe souvent du roulage,
+              des essais ou des sessions au même terrain.
+            </dd>
+            <dt>Occurrences terrains</dt>
+            <dd>
+              Chaque entrée compte une fois le départ et une fois l’arrivée (pour
+              repérer les terrains les plus « actifs » dans votre historique).
+            </dd>
+            <dt>Nuit &amp; instruments</dt>
+            <dd>
+              Cumuls tels que X-Plane les a stockés ; ils peuvent se chevaucher (ex.
+              IFR de nuit). Les % « par rapport au vol » sont des ratios indicatifs.
+            </dd>
+            <dt>Itinéraires</dt>
+            <dd>
+              Couples départ → arrivée lorsque les deux codes diffèrent (pas de
+              regroupement aller / retour).
+            </dd>
+          </dl>
+        </div>
+      </details>
+
+      <div id="results" class="results hidden">
+        <div class="results-intro">
+          <p class="results-file">
+            Fichier analysé : <strong id="summary-file">—</strong>
+          </p>
+          <p id="results-tagline" class="results-tagline"></p>
+        </div>
+
+        <section
+          class="section-block section-today"
+          id="section-today"
+          aria-labelledby="sec-today"
+        >
+          <h2 id="sec-today" class="section-title section-title--today">
+            <span class="section-icon" aria-hidden="true">&#9679;</span>
+            Aujourd’hui &amp; période récente
+          </h2>
+          <p class="section-desc" id="today-explain"></p>
+          <div id="grid-today" class="grid-today"></div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-overview">
+          <h2 id="sec-overview" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#9675;</span> Vue d’ensemble
+          </h2>
+          <p class="section-desc">
+            Totaux sur toutes les entrées reconnues (format carnet X-Plane 12).
+          </p>
+          <div id="grid-stats" class="grid-stats"></div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-insights">
+          <h2 id="sec-insights" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#9889;</span> Indicateurs avancés
+          </h2>
+          <p class="section-desc">
+            Moyennes, ratios et activité calendaire dérivés du même fichier.
+          </p>
+          <div id="grid-insights" class="grid-stats"></div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-charts">
+          <h2 id="sec-charts" class="section-title">
+            <span class="section-icon" aria-hidden="true">◎</span> Graphiques
+          </h2>
+          <p class="section-desc">
+            Répartitions visuelles ; les pourcentages « entrées » concernent le
+            nombre de lignes du carnet.
+          </p>
+          <div class="charts-grid">
+            <div class="chart-card chart-card--wide">
+              <h3 class="chart-title">Heures cumulées (échelle relative)</h3>
+              <p class="chart-caption">
+                Comparaison des durées totales enregistrées ; les catégories ne sont
+                pas mutuellement exclusives.
+              </p>
+              <div id="chart-hours" class="chart-mount"></div>
+            </div>
+            <div class="chart-card">
+              <h3 class="chart-title">Déplacements</h3>
+              <p class="chart-caption">Entrées avec changement de terrain ou non.</p>
+              <div id="chart-legs" class="chart-mount chart-donut-wrap"></div>
+              <ul id="legend-legs" class="chart-legend"></ul>
+            </div>
+            <div class="chart-card">
+              <h3 class="chart-title">Condition (X-Plane)</h3>
+              <p class="chart-caption">0 / 1 / 2 — voir l’aide ci-dessus.</p>
+              <div id="chart-conditions" class="chart-mount chart-donut-wrap"></div>
+              <ul id="legend-conditions" class="chart-legend"></ul>
+            </div>
+            <div class="chart-card chart-card--wide">
+              <h3 class="chart-title">Activité par mois (heures bloc)</h3>
+              <p class="chart-caption">
+                Mois calendaires déduits des dates du fichier ; hauteur = temps bloc
+                cumulé sur le mois.
+              </p>
+              <div id="chart-monthly" class="chart-mount"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-routes">
+          <h2 id="sec-routes" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#8596;</span> Itinéraires les plus fréquents
+          </h2>
+          <p class="section-desc">
+            Uniquement lorsque <strong>départ ≠ arrivée</strong>. Le nombre indique
+            combien de fois cette paire apparaît dans le carnet.
+          </p>
+          <div class="table-wrap">
+            <table id="table-routes">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Itinéraire</th>
+                  <th>Occurrences</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-models-hours">
+          <h2 id="sec-models-hours" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#9992;</span> Modèles — heures &amp; entrées
+          </h2>
+          <p class="section-desc">
+            Agrégation par <strong>modèle d’avion</strong> (toutes immatriculations
+            confondues), d’après le champ « modèle » du carnet X-Plane 12.
+          </p>
+          <div class="table-wrap">
+            <table id="table-models">
+              <thead>
+                <tr>
+                  <th>Modèle</th>
+                  <th>Entrées</th>
+                  <th>Bloc (h)</th>
+                  <th>Vol (h)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-aircraft-hours">
+          <h2 id="sec-aircraft-hours" class="section-title">
+            Appareils — temps par immatriculation
+          </h2>
+          <p class="section-desc">
+            Chaque ligne = une combinaison immat. + modèle, triée par heures de vol
+            décroissantes.
+          </p>
+          <div class="table-wrap">
+            <table id="table-aircraft-hours">
+              <thead>
+                <tr>
+                  <th>Immat.</th>
+                  <th>Modèle</th>
+                  <th>Entrées</th>
+                  <th>Bloc (h)</th>
+                  <th>Vol (h)</th>
+                  <th>Première vue</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-airports-top">
+          <h2 id="sec-airports-top" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#9650;</span> Top 5 terrains (occurrences)
+          </h2>
+          <p class="section-desc" id="top5-airports-pct"></p>
+          <ul id="list-airports-top" class="bar-list"></ul>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-aircraft-top">
+          <h2 id="sec-aircraft-top" class="section-title">
+            <span class="section-icon" aria-hidden="true">&#9733;</span> Top 5 appareils (entrées)
+          </h2>
+          <p class="section-desc" id="top5-aircraft-pct"></p>
+          <ul id="list-aircraft-top" class="bar-list"></ul>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-all-airports">
+          <h2 id="sec-all-airports" class="section-title">Tous les terrains</h2>
+          <p class="section-desc">
+            <span id="airport-count-label"></span> — filtre ci-dessous pour retrouver
+            un code (OACI, custom, etc.).
+          </p>
+          <label class="filter-label">
+            <span class="filter-label-text">Filtrer</span>
+            <input
+              type="search"
+              id="airport-filter"
+              class="filter-input"
+              placeholder="Ex. LFBO, 65LA…"
+              autocomplete="off"
+            />
+          </label>
+          <div id="airports-chips" class="chips chips-airports"></div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-aircraft-table">
+          <h2 id="sec-aircraft-table" class="section-title">
+            Liste complète des appareils
+          </h2>
+          <p class="section-desc">
+            « Première vue » = date la plus ancienne pour cette paire immat. + modèle
+            dans ce fichier.
+          </p>
+          <label class="filter-label">
+            <span class="filter-label-text">Filtrer immat. ou modèle</span>
+            <input
+              type="search"
+              id="aircraft-filter"
+              class="filter-input"
+              placeholder="Ex. N172, Cessna…"
+              autocomplete="off"
+            />
+          </label>
+          <div class="table-wrap">
+            <table id="table-aircraft">
+              <thead>
+                <tr>
+                  <th>Immat.</th>
+                  <th>Modèle</th>
+                  <th>Entrées</th>
+                  <th>Première vue</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="section-block" aria-labelledby="sec-new">
+          <h2 id="sec-new" class="section-title">Nouveaux appareils (moins de deux mois)</h2>
+          <p class="section-desc">
+            Combinaisons immatriculation + modèle dont la <strong>première apparition</strong> dans ce fichier remonte à <strong>moins de deux mois</strong> avant la dernière entrée du carnet (référence temporelle du fichier X-Plane 12).
+          </p>
+          <div id="new-aircraft"></div>
+        </section>
+      </div>
+      </div>
+
+      <div id="panel-replay" role="tabpanel" aria-labelledby="tab-replay" hidden>
+        <header class="hero hero--replay">
+          <div class="hero-badges">
+            <span class="badge badge--xp12">X-Plane 12</span>
+            <span class="badge">Replay</span>
+          </div>
+          <p class="hero-kicker">Analyse locale · fichier binaire</p>
+          <h1>Replay</h1>
+          <p class="hero-lead">
+            Import d’un fichier <strong>.rep</strong> pour une lecture
+            <strong>heuristique</strong> : trajectoire approximative, extraits textuels,
+            graphiques. Le format est <strong>propriétaire et non documenté</strong> —
+            les courbes d’altitude / landing rate restent indicatives ou absentes.
+          </p>
+        </header>
+
+        <section class="panel" aria-labelledby="replay-path-title">
+          <h2 id="replay-path-title" class="panel-title">Où trouver les replays</h2>
+          <p class="panel-hint">
+            Dossier typique :
+            <code>X-Plane 12/Output/replays</code>
+            — fichiers <code class="inline-code">*.rep</code> créés par le simulateur.
+            Exemple :
+            <code class="inline-code">Airbus A330-300 Att goodReplay.rep</code>
+          </p>
+        </section>
+
+        <details class="guide">
+          <summary>Spécifications techniques (aperçu)</summary>
+          <div class="guide-body">
+            <p>
+              <strong>Format :</strong> fichier binaire propriétaire — il n’est pas lisible
+              en texte brut. <strong>Structure :</strong> enregistrement de « frames » de
+              télémétrie à intervalle variable selon vos réglages.
+            </p>
+            <p>Variables ciblées par X-Plane (DataRefs), en général présentes dans le flux :</p>
+            <ul class="replay-spec-list">
+              <li><strong>Position :</strong> latitude, longitude, altitude (MSL / AGL).</li>
+              <li><strong>Attitude :</strong> pitch, roll, cap.</li>
+              <li><strong>Aérodynamique :</strong> IAS, vitesse verticale, angle d’attaque, charge en G.</li>
+              <li><strong>Ex. F-14 :</strong> train, volets, flèche d’aile (wing sweep).</li>
+            </ul>
+            <p>
+              Cette page tente d’extraire des <strong>positions</strong> et des
+              <strong>chaînes</strong> (chemins d’appareil / objets). Les autres grandeurs
+              nécessiteraient une ingénierie inverse complète ou un export depuis le
+              simulateur.
+            </p>
+            <p class="guide-xp12">
+              <strong>Documentation officielle :</strong> Laminar Research ne publie pas la
+              spécification binaire des fichiers <code>.rep</code> (elle n’apparaît pas parmi les
+              <a href="https://developer.x-plane.com/docs/specs/" rel="noopener noreferrer"
+                >formats documentés pour développeurs</a
+              >). D’où l’approche par heuristiques (ordre lat/lon, continuité géographique,
+              pas d’échantillonnage) plutôt qu’un décodage « bit à bit » garanti.
+            </p>
+          </div>
+        </details>
+
+        <section class="panel panel-upload" aria-labelledby="replay-upload-title">
+          <h2 id="replay-upload-title" class="panel-title">Importer un replay</h2>
+          <p class="panel-hint">
+            Le fichier est lu <strong>en entier</strong> dans le navigateur (barre de
+            progression pendant la lecture). Les replays peuvent dépasser
+            <strong>plusieurs centaines de Mo</strong> : soyez patient ; en cas de
+            manque de mémoire, fermez les autres onglets ou utilisez un replay plus court.
+          </p>
+          <div
+            id="replay-drop-zone"
+            class="drop-zone"
+            tabindex="0"
+            role="button"
+            aria-label="Choisir un fichier replay"
+          >
+            <input
+              id="replay-file-input"
+              type="file"
+              accept=".rep,application/octet-stream"
+            />
+            <span class="drop-icon" aria-hidden="true">▶</span>
+            <p class="drop-text">
+              <strong>Déposer</strong> un <code class="inline-code">.rep</code> ou
+              <span class="linkish">parcourir</span>
+            </p>
+          </div>
+          <p id="replay-progress" class="replay-progress"></p>
+          <div id="replay-error" class="error hidden" role="alert"></div>
+        </section>
+
+        <div id="replay-results" class="replay-results hidden">
+          <section class="section-block">
+            <h2 class="section-title">Résumé d’analyse</h2>
+            <div id="replay-meta"></div>
+            <div id="replay-warnings"></div>
+          </section>
+          <section class="section-block">
+            <h2 class="section-title">Trajectoire (carte 2D)</h2>
+            <p class="section-desc">
+              Polyline dérivée de paires longitude / latitude détectées dans les octets
+              lus — non officielle.
+            </p>
+            <div id="replay-map" class="replay-map"></div>
+          </section>
+          <section class="section-block">
+            <h2 class="section-title">Performance (distance)</h2>
+            <p class="section-desc">Distance cumulée le long des points extraits (km).</p>
+            <div id="replay-chart-dist" class="replay-chart-wrap"></div>
+          </section>
+          <section class="section-block">
+            <h2 class="section-title">Altitude &amp; atterrissage</h2>
+            <p class="section-desc">
+              Échantillonnage sporadique si reconnu ; sinon message explicite.
+            </p>
+            <div id="replay-landing"></div>
+            <div id="replay-chart-alt" class="replay-chart-wrap"></div>
+          </section>
+          <section class="section-block">
+            <h2 class="section-title">Chaînes détectées</h2>
+            <div id="replay-strings"></div>
+          </section>
+          <div class="actions">
+            <button type="button" id="btn-replay-json" class="btn-secondary" disabled>
+              Télécharger JSON (extrait)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <footer>
+        <p>
+          <strong>vol</strong> — outils locaux pour
+          <strong>X-Plane 12</strong> : carnet texte et analyse heuristique des
+          <code>.rep</code>. Aucun envoi serveur ; PDF / CSV / JSON générés dans le
+          navigateur.
+        </p>
+      </footer>
+    </main>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <script src="app.js?v=20260413"></script>
+    <script src="replay.js?v=20260414d"></script>
+  </body>
+</html>
